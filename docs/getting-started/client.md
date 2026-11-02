@@ -24,8 +24,7 @@ asyncio.run(main())
 
 ## Preloaded modules
 
-Modules are not attached unless requested. `preload` accepts any combination
-of:
+All modules are attached by default. Set `preload` to any combination of:
 
 | Name | Available as |
 | --- | --- |
@@ -36,6 +35,27 @@ of:
 ```python
 client = MrktClient(token="YOUR_ACCESS_TOKEN", preload=("market", "user"))
 ```
+
+The market components are also available directly on the client by default:
+`client.gifts`, `client.orders`, and `client.offers` refer to the same objects as
+`client.market.gifts`, `client.market.orders`, and `client.market.offers`.
+Set `aliasing=False` to disable these shortcuts. User-defined aliases map a
+client attribute name to a path relative to the client:
+
+```python
+client = MrktClient(
+    token="YOUR_ACCESS_TOKEN",
+    preload=("market", "steam"),
+    aliases={
+        "gift_api": "market.gifts",
+        "cs2_skins": "steam.cs2.skins",
+    },
+)
+```
+
+Alias targets must be available from the selected `preload` modules, and alias
+names cannot replace existing client attributes. Custom aliases can be used
+with `aliasing=False`.
 
 If a required module was not preloaded, create a new client with the desired
 `preload` values.

@@ -51,9 +51,26 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-`preload` is empty by default. Available values are `"market"`, `"steam"`, and
-`"user"`. Use `client.steam` for Steam methods; CS2 methods are available under
-`client.steam.cs2`, for example `client.steam.cs2.skins`.
+All modules are preloaded by default. `preload` accepts any combination of
+`"market"`, `"steam"`, and `"user"` to choose a subset. Use `client.steam` for
+Steam methods; CS2 methods are available under `client.steam.cs2`, for example
+`client.steam.cs2.skins`.
+
+Market components also have short aliases by default: `client.gifts`,
+`client.orders`, and `client.offers` point to the same objects available under
+`client.market`. Disable these with `aliasing=False`, or define additional
+aliases using paths relative to the client:
+
+```python
+client = MrktClient(
+    token="YOUR_ACCESS_TOKEN",
+    preload=("market", "steam"),
+    aliases={
+        "gift_api": "market.gifts",
+        "cs2_skins": "steam.cs2.skins",
+    },
+)
+```
 
 The HTTP session is created when entering `async with` or calling
 `await client.start()`, and is closed when exiting the context. If you do not

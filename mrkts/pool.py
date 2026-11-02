@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from .client import MrktClient
@@ -23,6 +23,8 @@ class MrktPool:
         proxy: str | None = None,
         unlimited: bool = False,
         preload: tuple[str, ...] | None = None,
+        aliasing: bool = True,
+        aliases: Mapping[str, str] | None = None,
         concurrency: int = 5,
     ):
         if tokens is not None and sessions is not None:
@@ -38,6 +40,8 @@ class MrktPool:
         self._sessions = sessions
         self._session_concurrency = concurrency
         self._preload = preload
+        self._aliasing = aliasing
+        self._aliases = aliases
         self._tasks = tasks
         self.proxy = proxy
         self.workdir = workdir
@@ -84,6 +88,8 @@ class MrktPool:
             self.clients.append(
                 _PoolClient(
                     preload=self._preload,
+                    aliasing=self._aliasing,
+                    aliases=self._aliases,
                     workdir=self.workdir,
                     proxy=self.proxy,
                 )

@@ -1,8 +1,9 @@
 """Main object of MRKT client"""
 
 from importlib import import_module
+import keyword
 import random
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from aiohttp import ClientSession
 from typing import Any, TypeVar
 from .auth import get_token, refresh_token
@@ -15,13 +16,22 @@ _preloads = {
     "user": (".user", "User"),
 }
 
+_default_aliases = {
+    "gifts": "market.gifts",
+    "orders": "market.orders",
+    "offers": "market.offers",
+}
+
+
 class MrktClient:
     def __init__(
         self,
         token: str | None = None,
         *,
         session: str | None = None,
-        preload: tuple[str, ...] | None = None,
+        preload: tuple[str, ...] = tuple(_preloads),
+        aliasing: bool = True,
+        aliases: Mapping[str, str] | None = None,
         workdir: str = ".",
         proxy: str | None = None,
         headers: dict | None = None,
@@ -37,6 +47,8 @@ class MrktClient:
 
         for name in preload or []:
             self._preload(name)
+
+        self._configure_aliases(aliasing, aliases)
 
     def _setup_http(self):
         chrome, edge = random.randint(120, 145), random.randint(120, 145)
@@ -62,9 +74,6 @@ class MrktClient:
             headers["authorization"] = f"Bearer {self.token}"
             headers["cookie"] = f"access_token={self.token}"
         headers.update(self.headers)
-        if self.token:
-            headers["authorization"] = "******"
-            headers["cookie"] = f"access_token={self.token}"
         self.headers = headers
 
         self.http = ClientSession(
@@ -148,6 +157,59 @@ class MrktClient:
         cls = getattr(module, class_name)
 
         setattr(self, name, cls(self))
+
+    def _configure_aliases(
+        self,
+        aliasing: bool,
+        aliases: Mapping[str, str] | None,
+    ) -> None:
+        configured = (
+            {
+                name: path
+                for name, path in _default_aliases.items()
+                if hasattr(self, path.split(".", maxsplit=1)[0])
+            }
+            if aliasing
+            else {}
+        )
+
+        if aliases is not None:
+            if not isinstance(aliases, Mapping):
+                raise TypeError("aliases must be a mapping of names to client paths")
+            configured.update(aliases)
+
+        resolved = []
+        for name, path in configured.items():
+            if (
+                not isinstance(name, str)
+                or not name.isidentifier()
+                or keyword.iskeyword(name)
+            ):
+                raise ValueError(f"Invalid client alias name: {name!r}")
+            if hasattr(self, name):
+                raise ValueError(
+                    f"Client alias {name!r} conflicts with an existing attribute"
+                )
+            if not isinstance(path, str) or not path:
+                raise ValueError(f"Invalid target for client alias {name!r}: {path!r}")
+
+            target = self
+            for part in path.split("."):
+                if not part:
+                    raise ValueError(
+                        f"Invalid target for client alias {name!r}: {path!r}"
+                    )
+                try:
+                    target = getattr(target, part)
+                except AttributeError:
+                    raise ValueError(
+                        f"Client alias {name!r} targets unavailable path {path!r}; "
+                        "check preload and the path"
+                    ) from None
+            resolved.append((name, target))
+
+        for name, target in resolved:
+            setattr(self, name, target)
 
     async def __aenter__(self):
         return await self.start()

@@ -39,6 +39,8 @@ asyncio.run(main())
 | `sessions` | Telegram session names; choose one of `tokens` or `sessions` |
 | `workdir` | Directory containing Telegram session files |
 | `preload` | API modules each worker needs |
+| `aliasing` | Enable the default market shortcuts on workers (default: `True`) |
+| `aliases` | Custom client aliases, such as `{"gift_api": "market.gifts"}` |
 | `concurrency` | Maximum number of reusable workers (default: `5`) |
 | `proxy` | Optional proxy used by worker clients |
 | `unlimited` | Create a worker per account instead of bounding workers |
