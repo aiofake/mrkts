@@ -41,9 +41,13 @@ async def get_init_data(
     ) as cli:
         bot = await cli.resolve_peer(username)
         url = await cli.get_main_web_app(bot.user_id, bot.user_id)
-        init_data = urllib.parse.parse_qs(
-            urllib.parse.urlsplit(url).query
-        ).get("tgWebAppData")
+        parsed_url = urllib.parse.urlsplit(url)
+        url_params = urllib.parse.parse_qs(parsed_url.query)
+        init_data = url_params.get("tgWebAppData")
+        if not init_data:
+            init_data = urllib.parse.parse_qs(parsed_url.fragment).get(
+                "tgWebAppData"
+            )
         if not init_data or not init_data[0]:
             raise ValueError("Telegram WebApp URL does not contain tgWebAppData")
         return init_data[0]
