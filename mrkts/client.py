@@ -1,11 +1,16 @@
 """Main object of MRKT client"""
 
+import asyncio
 from importlib import import_module
+import json
 import keyword
 import random
+import urllib.parse
 from collections.abc import Callable, Mapping
-from aiohttp import ClientSession
 from typing import Any, TypeVar
+
+from aiohttp import ClientSession, DummyCookieJar
+
 from .auth import get_token, refresh_token
 
 _Result = TypeVar("_Result")
@@ -29,6 +34,7 @@ class MrktClient:
         token: str | None = None,
         *,
         session: str | None = None,
+        init_data: str | None = None,
         preload: tuple[str, ...] = tuple(_preloads),
         aliasing: bool = True,
         aliases: Mapping[str, str] | None = None,
@@ -38,6 +44,7 @@ class MrktClient:
     ):
         self.token = token
         self._session = session
+        self._init_data = init_data
         self.workdir = workdir
         self.proxy = proxy
         self.headers = headers if headers is not None else {}
@@ -71,7 +78,7 @@ class MrktClient:
             "user-agent": f"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{chrome}.0.0.0 Safari/537.36 Edg/{edge}.0.0.0",
         }
         if self.token:
-            headers["authorization"] = f"Bearer {self.token}"
+            headers["authorization"] = self.token
             headers["cookie"] = f"access_token={self.token}"
         headers.update(self.headers)
         self.headers = headers
@@ -80,18 +87,75 @@ class MrktClient:
             base_url="https://api.tgmrkt.io/api/v1/",
             headers=self.headers,
             proxy=self.proxy,
+            cookie_jar=DummyCookieJar(),
         )
+        self._setup_auth_refresh()
         self._closed = False
+
+    def _setup_auth_refresh(self):
+        request = self.http._request
+        lock = asyncio.Lock()
+
+        async def request_with_refresh(method, url, **kwargs):
+            response = await request(method, url, **kwargs)
+            if response.status != 403 or not (self._session or self._init_data):
+                return response
+
+            body = await response.read()
+            text = body.decode("utf-8", errors="ignore")
+            if "GUEST_CAPTCHA_REQUIRED" not in text and "Forbid 3" not in text:
+                return response
+
+            token_before = self.token
+            async with lock:
+                if self.token == token_before:
+                    if self._session:
+                        token = await refresh_token(
+                            session=self._session,
+                            workdir=self.workdir,
+                            proxy=self.proxy,
+                        )
+                    else:
+                        token = await get_token(
+                            self._init_data,
+                            proxy=self.proxy,
+                        )
+                    self.set_token(token)
+
+            if not self.token or self.token == token_before:
+                return response
+
+            response.release()
+            headers = kwargs.get("headers")
+            if headers is not None:
+                headers = dict(headers)
+                headers["authorization"] = self.token
+                headers["cookie"] = f"access_token={self.token}"
+                kwargs["headers"] = headers
+            return await request(method, url, **kwargs)
+
+        self.http._request = request_with_refresh
 
     async def auth(self, tgWebAppData: str) -> str:
         if self.http is None or self.http.closed:
             self._setup_http()
-        response = await self.http.post("auth", json={"data": tgWebAppData})
+        payload = {"data": tgWebAppData, "appId": None}
+        try:
+            params = urllib.parse.parse_qs(tgWebAppData)
+            user = json.loads(params["user"][0])
+            photo = user.get("photo_url") if isinstance(user, dict) else None
+            if photo:
+                payload["photo"] = photo
+        except (KeyError, IndexError, TypeError, ValueError):
+            pass
+        response = await self.http.post("auth", json=payload)
         response.raise_for_status()
         data = await response.json()
         token = data.get("token") if isinstance(data, dict) else None
         if not token:
             raise ValueError("Auth response did not contain a token")
+        self._init_data = tgWebAppData
+        self.set_token(token)
         return token
 
     async def start(self) -> "MrktClient":
@@ -103,15 +167,21 @@ class MrktClient:
 
     @classmethod
     async def session(
-        cls, 
-        session: str, 
-        *, 
-        workdir: str = ".", 
-        proxy: str | None = None, 
-        **kwargs
+        cls,
+        session: str,
+        *,
+        workdir: str = ".",
+        proxy: str | None = None,
+        **kwargs,
     ):
         token = await refresh_token(session, workdir=workdir, proxy=proxy)
-        return cls(token=token, workdir=workdir, proxy=proxy, **kwargs)
+        return cls(
+            token=token,
+            session=session,
+            workdir=workdir,
+            proxy=proxy,
+            **kwargs,
+        )
 
     @classmethod
     async def init_data(
@@ -123,18 +193,24 @@ class MrktClient:
         **kwargs,
     ) -> "MrktClient":
         token = await get_token(init_data, proxy=proxy)
-        return cls(token=token, workdir=workdir, proxy=proxy, **kwargs)
+        return cls(
+            token=token,
+            init_data=init_data,
+            workdir=workdir,
+            proxy=proxy,
+            **kwargs,
+        )
 
     def set_token(self, token: str) -> None:
         self.token = token
-        self.headers["authorization"] = f"Bearer {token}"
+        self.headers["authorization"] = token
         self.headers["cookie"] = f"access_token={token}"
 
         if self.http is None or self.http.closed:
             self._setup_http()
         else:
             self.http.headers.update({
-                "authorization": f"Bearer {token}",
+                "authorization": token,
                 "cookie": f"access_token={token}",
             })
 

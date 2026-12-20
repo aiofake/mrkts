@@ -22,7 +22,8 @@ async with MrktClient(
 ## Telegram session
 
 The package uses Pyrogram to read the Telegram session and obtain an MRKT
-token. The session file must already exist in `workdir`.
+token. It extracts `tgWebAppData` from either the URL query or its fragment.
+The session file must already exist in `workdir`.
 
 ```python
 from mrkts import MrktClient
@@ -58,6 +59,27 @@ async def main() -> None:
 ```
 
 `MrktClient.init_data(...)` also creates a client from init data.
+
+## Session tokens and cookies
+
+MRKT now issues a separate access token for each authorization session and
+authenticates API requests with the `access_token` cookie. The `Authorization`
+header carries the same raw token (without a `Bearer` prefix). A token is valid
+for about three days, and an account keeps at most five active sessions; older
+sessions are evicted and their tokens start returning `403`.
+
+`MrktClient` sends both the raw `Authorization` token and the `access_token`
+cookie. Clients created with `MrktClient.session(...)` or
+`MrktClient.init_data(...)` also keep their Telegram credentials and
+transparently re-authenticate once if the API reports an expired session
+(`403` with `GUEST_CAPTCHA_REQUIRED`). A client constructed only from a static
+`token=...` cannot refresh itself.
+
+The auth request mirrors the mini-app payload: `data` (Telegram Web App init
+data), `photo` when the Telegram user has a profile photo, and `appId: null`.
+Telegram init data is also bound to the IP address that first exchanges it, so
+reusing the same init data from a different proxy or network returns
+`403 Forbid 4`. Fetch fresh init data when changing egress IP.
 
 ## Proxy
 

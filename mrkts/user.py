@@ -6,6 +6,16 @@ class User:
     def __init__(self, client):
         self._client = client
 
+    async def authenticator(self):
+        response = await self._client.http.get("profile/authenticator")
+        response.raise_for_status()
+        return await response.json()
+    
+    async def sessions(self):
+        response = await self._client.http.get("auth/sessions")
+        response.raise_for_status()
+        return await response.json()
+
     async def me(self):
         response = await self._client.http.get("me")
         response.raise_for_status()
